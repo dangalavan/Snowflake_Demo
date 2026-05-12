@@ -1,8 +1,12 @@
 USE DATABASE DEMO
 
 -- 1. Create the contact
+-- Note: Label / Informational
 CREATE OR REPLACE CONTACT DEMO.TGT.LEAD_DATA_STEWARD
-  EMAIL_DISTRIBUTION_LIST = 'dan@galavan.com';
+  USERS = ('DGN') 
+--  ,EMAIL_DISTRIBUTION_LIST = 'info@galavan.com'
+  ,COMMENT = 'John Murphy - Lead Data Steward'
+  ;
 
 -- 2. Assign it to the table
 ALTER TABLE DEMO.TGT.CUSTOMER
