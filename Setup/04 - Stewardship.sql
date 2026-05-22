@@ -35,4 +35,43 @@ CASE
      AND CURRENT_ROLE() = 'ROL_DEVOPS' THEN '***MASKED***'
     ELSE val
 END;
+
+
+-- Data quality checks
+SELECT *
+FROM DEMO.TGT.CUSTOMER;
+
+CREATE OR REPLACE DATA METRIC FUNCTION DEMO.TGT.INVALID_EMAIL_COUNT(
+  ARG_T TABLE(ARG_C1 STRING)
+)
+RETURNS NUMBER
+COMMENT = 'Returns count of email addresses that do not match a valid email pattern'
+AS
+$$
+  SELECT COUNT_IF(
+    ARG_C1 IS NULL
+    OR NOT ARG_C1 REGEXP '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,4}$'
+  )
+  FROM ARG_T
+$$;
+
+-- Test the DMF manually
+SELECT DEMO.TGT.INVALID_EMAIL_COUNT(SELECT EMAIL FROM DEMO.TGT.CUSTOMER);
+
+-- Return actual invalid email addresses
+SELECT CUSTOMER_ID, FIRST_NAME, LAST_NAME, EMAIL
+FROM DEMO.TGT.CUSTOMER
+WHERE EMAIL IS NULL
+   OR NOT EMAIL REGEXP '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,4}$';
+
+-- Attach the DMF to the EMAIL column
+ALTER TABLE DEMO.TGT.CUSTOMER ADD DATA METRIC FUNCTION
+  DEMO.TGT.INVALID_EMAIL_COUNT ON (EMAIL);
+
+-- Set a schedule
+ALTER TABLE DEMO.TGT.CUSTOMER SET DATA_METRIC_SCHEDULE = '5 MINUTE';
+
+
+
+
   
