@@ -1,16 +1,27 @@
 USE SCHEMA DEV.PUBLIC
 
+CREATE OR REPLACE TABLE CUSTOMER_P
+    (
+    ID                  INT
+    ,CustomerName       STRING 
+    ,CustomerAddress    STRING 
+    ,DOB                DATE 
+    ,SOURCE_FILENAME    STRING 
+    ,FILE_ROW_NUMBER    NUMBER 
+    ,LOAD_SCAN_TIME     DATETIME 
+    )
+
 CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
     TYPE = 'CSV'
     FIELD_DELIMITER = ','
     SKIP_HEADER = 1
     NULL_IF = ('NULL', 'null', '')
+    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+    DATE_FORMAT = 'DD/MM/YYYY'
     ;
 
 -- 
-LIST @MY_AZURE_STAGE PATTERN = '.*CaseStatusTypes.*';
-
-SELECT SYSTEM$PIPE_STATUS('PIPE_DEMO');
+LIST @MY_AZURE_STAGE/AS400/ PATTERN = 'Customer[^/]*';
 
 
 
@@ -18,20 +29,22 @@ CREATE OR REPLACE PIPE PIPE_DEMO
    AUTO_INGEST = FALSE   
   COMMENT = 'Demo Pipe' 
   AS 
-    COPY INTO STATUS_TYPES_PIPED (ID, StatusNameId, StatusNameDescr, CreatedDate, SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME)
+    COPY INTO CUSTOMER_P (ID ,CustomerName, CustomerAddress, DOB, SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME)
     FROM (
-           SELECT t.$1::STRING, t.$2::STRING, t.$3::STRING, t.$4::STRING,
+           SELECT T.$1::STRING
+                , T.$2::STRING
+                , T.$3::STRING
+                , T.$4::STRING,
                    METADATA$FILENAME::STRING,
                    METADATA$FILE_ROW_NUMBER::NUMBER,
-                  -- METADATA$FILE_CONTENT_KEY,
                    METADATA$START_SCAN_TIME::DATETIME
-            FROM @MY_AZURE_STAGE (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => '.*CaseStatusTypes.*') t
+            FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => 'Customer[^/]*') T
           
-    )
---    FILE_FORMAT = (FORMAT_NAME = 'CSV_TXT_FORMAT');
-;
+    );
 
-ALTER PIPE PIPE_DEMO REFRESH; 
+SELECT SYSTEM$PIPE_STATUS('PIPE_DEMO');
+
+ALTER PIPE PIPE_DEMO REFRESH; -- Last 7 days
 
 SELECT *
 FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
@@ -41,33 +54,32 @@ FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
 
 
 /*
- SELECT t.$1, t.$2, t.$3, t.$4,
-       METADATA$FILENAME,
-       METADATA$FILE_ROW_NUMBER,
-       METADATA$FILE_CONTENT_KEY,
-       METADATA$START_SCAN_TIME
-FROM @MY_AZURE_STAGE (PATTERN => '.*CaseStatusTypes.*') t;
+    SELECT t.$1::STRING, t.$2::STRING, t.$3::STRING, t.$4::STRING,
+           METADATA$FILENAME::STRING,
+           METADATA$FILE_ROW_NUMBER::NUMBER,
+           METADATA$START_SCAN_TIME::DATETIME
+    FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => 'Customer[^/]*') t
 */
 
-SELECT *
-FROM STATUS_TYPES_PIPED;
 
--- Load failed details
-SELECT *
-FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
-    TABLE_NAME => 'STATUS_TYPES_PIPED',
-    START_TIME => DATEADD(HOUR, -24, CURRENT_TIMESTAMP())
-));
+-- Load details (failure loads captured here)
+    SELECT *
+    FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+        TABLE_NAME => 'CUSTOMER_P',
+        START_TIME => DATEADD(HOUR, -24, CURRENT_TIMESTAMP())
+    ));
+
+-- TRUNCATE TABLE CUSTOMER_P;
+    SELECT *
+    FROM CUSTOMER_P;
+
+
+-- Create alert to monitor Snowpipe COPY_HISTORY for errors 
 
 CREATE OR REPLACE NOTIFICATION INTEGRATION Snowpipe_email_integration
     TYPE = EMAIL
     ENABLED = TRUE;
 
-SELECT *
-FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
-            TABLE_NAME => 'STATUS_TYPES_PIPED',
-            START_TIME => DATEADD(DAY, -1, CURRENT_TIMESTAMP())
-        ))
         
 CREATE OR REPLACE ALERT alert_snowpipe_load_failures
     WAREHOUSE = COMPUTE_WH
@@ -103,6 +115,27 @@ ORDER BY SCHEDULED_TIME DESC;
 
 SHOW ALERTS;
 
+
+SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
+
+-------------------------------------------------------------------------------------
+
+
+/* COPY INTO will load the same files again */
+    LIST @MY_AZURE_STAGE/AS400/ PATTERN = 'Customer[^/]*';
+    
+    COPY INTO CUSTOMER_P (ID, CustomerName, CustomerAddress, DOB, SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME)
+    FROM (
+        SELECT T.$1::STRING
+             , T.$2::STRING
+             , T.$3::STRING
+             , T.$4::STRING
+             , METADATA$FILENAME::STRING
+             , METADATA$FILE_ROW_NUMBER::NUMBER
+             , METADATA$START_SCAN_TIME::DATETIME
+        FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT') T
+    )
+    FILES = ('CustomerD01_01.csv', 'CustomerD02_02.csv');
 
 
 
