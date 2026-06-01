@@ -114,11 +114,14 @@ CREATE OR REPLACE ALERT alert_snowpipe_load_failures
 ALTER ALERT alert_snowpipe_load_failures RESUME;
 
 /* 
-Reload options:
+    Reload options:
+
     - COPY INTO with FORCE = TRUE
-    M- odify the file path/name so Snowpipe treats it as a new file
+    - Modify the file path/name so Snowpipe treats it as a new file
     - ALTER PIPE ... REFRESH ( scans for files missed in the last 7 days, i.e. not already-loaded )
     - Once the load metadata expires (14 days) — Snowpipe still won't reload the file automatically. (auto-ingest triggered by Blob Storage event notification --> no new event, no new load 
+    - Files modified and staged again within 14 days - ignored
+    - Files modified and staged again after 14 days - reloaded
     */
 
 EXECUTE ALERT alert_snowpipe_load_failures;
