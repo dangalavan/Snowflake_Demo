@@ -1,0 +1,109 @@
+USE SCHEMA DEV.PUBLIC
+
+CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
+    TYPE = 'CSV'
+    FIELD_DELIMITER = ','
+    SKIP_HEADER = 1
+    NULL_IF = ('NULL', 'null', '')
+    ;
+
+-- 
+LIST @MY_AZURE_STAGE PATTERN = '.*CaseStatusTypes.*';
+
+SELECT SYSTEM$PIPE_STATUS('PIPE_DEMO');
+
+
+
+CREATE OR REPLACE PIPE PIPE_DEMO
+   AUTO_INGEST = FALSE   
+  COMMENT = 'Demo Pipe' 
+  AS 
+    COPY INTO STATUS_TYPES_PIPED (ID, StatusNameId, StatusNameDescr, CreatedDate, SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME)
+    FROM (
+           SELECT t.$1::STRING, t.$2::STRING, t.$3::STRING, t.$4::STRING,
+                   METADATA$FILENAME::STRING,
+                   METADATA$FILE_ROW_NUMBER::NUMBER,
+                  -- METADATA$FILE_CONTENT_KEY,
+                   METADATA$START_SCAN_TIME::DATETIME
+            FROM @MY_AZURE_STAGE (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => '.*CaseStatusTypes.*') t
+          
+    )
+--    FILE_FORMAT = (FORMAT_NAME = 'CSV_TXT_FORMAT');
+;
+
+ALTER PIPE PIPE_DEMO REFRESH; 
+
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
+    DATE_RANGE_START => DATEADD(DAY, -14, CURRENT_TIMESTAMP()),
+    DATE_RANGE_END => CURRENT_TIMESTAMP()
+));
+
+
+/*
+ SELECT t.$1, t.$2, t.$3, t.$4,
+       METADATA$FILENAME,
+       METADATA$FILE_ROW_NUMBER,
+       METADATA$FILE_CONTENT_KEY,
+       METADATA$START_SCAN_TIME
+FROM @MY_AZURE_STAGE (PATTERN => '.*CaseStatusTypes.*') t;
+*/
+
+SELECT *
+FROM STATUS_TYPES_PIPED;
+
+-- Load failed details
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+    TABLE_NAME => 'STATUS_TYPES_PIPED',
+    START_TIME => DATEADD(HOUR, -24, CURRENT_TIMESTAMP())
+));
+
+CREATE OR REPLACE NOTIFICATION INTEGRATION Snowpipe_email_integration
+    TYPE = EMAIL
+    ENABLED = TRUE;
+
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+            TABLE_NAME => 'STATUS_TYPES_PIPED',
+            START_TIME => DATEADD(DAY, -1, CURRENT_TIMESTAMP())
+        ))
+        
+CREATE OR REPLACE ALERT alert_snowpipe_load_failures
+    WAREHOUSE = COMPUTE_WH
+    SCHEDULE = '60 MINUTE'
+    IF (EXISTS (
+        SELECT 1
+        FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+            TABLE_NAME => 'STATUS_TYPES_PIPED',
+            START_TIME => DATEADD(DAY, -1, CURRENT_TIMESTAMP())
+        ))
+        WHERE UPPER(STATUS) = 'LOAD FAILED'
+    ))
+    THEN
+        CALL SYSTEM$SEND_EMAIL(
+            'Snowpipe_email_integration',
+            'dan@galavan.com',
+            'Snowpipe Load Failures Detected',
+            'One or more Snowpipe loads have failed in the last 24 hours. Check COPY_HISTORY for details.'
+        );
+
+ALTER ALERT alert_snowpipe_load_failures RESUME;
+
+EXECUTE ALERT alert_snowpipe_load_failures;
+
+ALTER ALERT alert_snowpipe_load_failures SUSPEND;
+
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.ALERT_HISTORY(
+    ALERT_NAME => 'alert_snowpipe_load_failures',
+    SCHEDULED_TIME_RANGE_START => DATEADD(DAY, -1, CURRENT_TIMESTAMP())
+))
+ORDER BY SCHEDULED_TIME DESC;
+
+SHOW ALERTS;
+
+
+
+
+
