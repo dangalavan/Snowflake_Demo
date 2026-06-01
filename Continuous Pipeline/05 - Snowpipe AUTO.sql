@@ -23,6 +23,7 @@ CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
 -- 
 LIST @MY_AZURE_STAGE/AS400/ PATTERN = 'Customer[^/]*';
 
+--  One pipe -->one table, but Notification Integration is reusable across pipes.
 CREATE NOTIFICATION INTEGRATION INT_SNOWPIPE_AUTO
   ENABLED = true
   TYPE = QUEUE
@@ -52,9 +53,9 @@ CREATE OR REPLACE PIPE PIPE_DEMO_AUTO
           
     );
 
-SELECT SYSTEM$PIPE_STATUS('INT_SNOWPIPE_AUTO');
+SELECT SYSTEM$PIPE_STATUS('PIPE_DEMO_AUTO');
 
---ALTER PIPE INT_SNOWPIPE_AUTO REFRESH; -- Last 7 days
+--ALTER PIPE PIPE_DEMO_AUTO REFRESH; -- Last 7 days
 
 SELECT *
 FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
@@ -111,6 +112,14 @@ CREATE OR REPLACE ALERT alert_snowpipe_load_failures
         );
 
 ALTER ALERT alert_snowpipe_load_failures RESUME;
+
+/* 
+Reload options:
+    - COPY INTO with FORCE = TRUE
+    M- odify the file path/name so Snowpipe treats it as a new file
+    - ALTER PIPE ... REFRESH ( scans for files missed in the last 7 days, i.e. not already-loaded )
+    - Once the load metadata expires (14 days) — Snowpipe still won't reload the file automatically. (auto-ingest triggered by Blob Storage event notification --> no new event, no new load 
+    */
 
 EXECUTE ALERT alert_snowpipe_load_failures;
 
