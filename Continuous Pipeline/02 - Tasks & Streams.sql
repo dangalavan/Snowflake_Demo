@@ -1,50 +1,88 @@
 USE SCHEMA DEV.PUBLIC;
+CREATE SCHEMA IF NOT EXISTS BRONZE;
+CREATE SCHEMA IF NOT EXISTS SILVER;
 
-CREATE STREAM strm_staged_rows ON TABLE STATUS_TYPES_PIPED;
+CREATE OR REPLACE TABLE BRONZE.APPLIED_PRODUCT_PSA (
+    PRODUCT_ID INT,
+    PRODUCT_NAME VARCHAR,
+    PRODUCT_TYPE_ID INT,
+    EFFECTIVE_DATE DATE
+    );
+
+CREATE OR REPLACE STREAM BRONZE.strm_staged_rows ON TABLE BRONZE.APPLIED_PRODUCT_PSA APPEND_ONLY = TRUE;
+
+INSERT INTO BRONZE.APPLIED_PRODUCT_PSA (PRODUCT_ID, PRODUCT_NAME, PRODUCT_TYPE_ID, EFFECTIVE_DATE) VALUES
+(1, 'Basic Auto Coverage', 1, '2024-01-01'),
+(2, 'Premium Homeowners Plan', 2, '2024-02-15'),
+(3, 'Term Life 20-Year', 3, '2024-03-01'),
+(4, 'Family Health Plus', 4, '2024-01-15'),
+(5, 'Short-Term Disability', 5, '2024-04-01'),
+(6, 'General Liability Standard', 6, '2024-05-01'),
+(7, 'Annual Travel Protection', 7, '2024-06-01'),
+(8, 'Small Business Package', 9, '2024-07-01'),
+(9, 'Residential Flood Shield', 10, '2024-08-01');
+
+SELECT *
+FROM BRONZE.APPLIED_PRODUCT_PSA;
+
+SELECT SYSTEM$STREAM_HAS_DATA('BRONZE.strm_staged_rows');
+
+SELECT *
+FROM BRONZE.strm_staged_rows;
 
 SHOW STREAMS;
 
-SELECT *
-FROM strm_staged_rows;
-
-INSERT INTO STATUS_TYPES_PIPED (ID, StatusNameId, StatusNameDescr, CreatedDate, SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME)
-VALUES (99, 99, 'TestStatus', CURRENT_TIMESTAMP(), 'manual_insert', 1, CURRENT_TIMESTAMP());
-
-
-SELECT SYSTEM$STREAM_HAS_DATA('strm_staged_rows');
-
-SELECT * EXCLUDE StatusNameID
-FROM strm_staged_rows;
+CREATE OR REPLACE TABLE SILVER.PRODUCT (
+    PRODUCT_ID INT,
+    PRODUCT_NAME VARCHAR,
+    PRODUCT_TYPE_ID INT,
+    EFFECTIVE_DATE DATE,
+    LOADED_AT TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
+);
 
 
 
 
-
-/*CREATE OR REPLACE NOTIFICATION INTEGRATION task_error_event_grid
-    ENABLED = TRUE
-    DIRECTION = OUTBOUND
-    TYPE = QUEUE
-    NOTIFICATION_PROVIDER = AZURE_EVENT_GRID
-    AZURE_EVENT_GRID_TOPIC_ENDPOINT = 'https://<your-topic>.region.eventgrid.azure.net/api/events'
-    AZURE_TENANT_ID = '<your-tenant-id>';  */
-
-DESC NOTIFICATION INTEGRATION task_error_event_grid;
-
-CREATE OR REPLACE TASK task_process_stream
-    WAREHOUSE = COMPUTE_WH
-    SCHEDULE = '5 MINUTE'
-    ERROR_INTEGRATION = task_error_event_grid
-    WHEN SYSTEM$STREAM_HAS_DATA('strm_staged_rows')
+-- don’t use compute resources until the event is triggered
+-- DROP TASK IF EXISTS task_process_staged_products 
+CREATE OR REPLACE TASK task_process_staged_AS400_products
+    TARGET_COMPLETION_INTERVAL = '2 MINUTES'
+    WHEN SYSTEM$STREAM_HAS_DATA('BRONZE.strm_staged_rows')
+    
 AS
-    INSERT INTO my_target_table
-    SELECT * FROM strm_staged_rows;
+    INSERT INTO SILVER.PRODUCT
+        (PRODUCT_ID,
+            PRODUCT_NAME,
+            PRODUCT_TYPE_ID,
+            EFFECTIVE_DATE)
+    SELECT PRODUCT_ID,
+            PRODUCT_NAME,
+            PRODUCT_TYPE_ID,
+            EFFECTIVE_DATE
+    FROM BRONZE.strm_staged_rows R ;
 
-ALTER TASK task_process_stream RESUME;
+ALTER TASK task_process_staged_AS400_products RESUME;
+
+SELECT *
+FROM SILVER.PRODUCT;
+
+SELECT NAME, STATE, SCHEDULED_TIME, COMPLETED_TIME, ERROR_MESSAGE
+FROM TABLE(DEV.INFORMATION_SCHEMA.TASK_HISTORY(TASK_NAME => 'task_process_staged_AS400_products'))
+ORDER BY SCHEDULED_TIME DESC;
+
+/*
+INSERT INTO BRONZE.APPLIED_PRODUCT_PSA (PRODUCT_ID, PRODUCT_NAME, PRODUCT_TYPE_ID, EFFECTIVE_DATE) VALUES
+(12, 'Approved Retirement Fund (ARF)', 1, '2026-01-01');
+-- DELETE FROM BRONZE.APPLIED_PRODUCT_PSA WHERE PRODUCT_ID = 12; 
+*/
+
+
 
 -- ============================================
 -- DML Examples: Task + Stream patterns
 -- ============================================
 
+/*
 -- 1. INSERT only (append new rows to silver)
 CREATE OR REPLACE TASK task_insert_new
     WAREHOUSE = COMPUTE_WH
@@ -75,8 +113,9 @@ AS
         tgt.updated_at = CURRENT_TIMESTAMP()
     WHEN NOT MATCHED THEN INSERT (ID, StatusNameId, StatusNameDescr, CreatedDate, loaded_at)
         VALUES (src.ID, src.StatusNameId, src.StatusNameDescr, src.CreatedDate, CURRENT_TIMESTAMP());
-
+*/
 -- 3. DELETE handling
+/*
 CREATE OR REPLACE TASK task_handle_deletes
     WAREHOUSE = COMPUTE_WH
     SCHEDULE = '5 MINUTE'
@@ -88,3 +127,4 @@ AS
         WHERE METADATA$ACTION = 'DELETE' AND METADATA$ISUPDATE = FALSE
     );
 
+*/
