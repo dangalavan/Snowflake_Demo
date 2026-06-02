@@ -159,6 +159,3 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     )
     FILES = ('CustomerD01_01.csv', 'CustomerD02_02.csv');
 
-
-
-
