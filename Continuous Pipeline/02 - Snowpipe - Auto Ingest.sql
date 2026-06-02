@@ -23,7 +23,7 @@ CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
 -- 
 LIST @MY_AZURE_STAGE/AS400/ PATTERN = 'Customer[^/]*';
 
---  One pipe -->one table, but Notification Integration is reusable across pipes.
+--  Notification Integration reusable across pipes.
 CREATE NOTIFICATION INTEGRATION INT_SNOWPIPE_AUTO
   ENABLED = true
   TYPE = QUEUE
@@ -74,16 +74,30 @@ FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
 
 
 -- Load details (failure loads captured here)
+-- files already processed : silently skipped.
     SELECT *
     FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
         TABLE_NAME => 'CUSTOMER_P',
         START_TIME => DATEADD(HOUR, -24, CURRENT_TIMESTAMP())
     ));
 
+
 -- TRUNCATE TABLE CUSTOMER_P;
     SELECT *
     FROM CUSTOMER_P;
 
+
+/* 
+    Reload options:
+
+    - COPY INTO with FORCE = TRUE
+    - Modify the file path/name so Snowpipe treats it as a new file
+    - ALTER PIPE .. REFRESH ( scans for files missed in the last 7 days, i.e. not already-loaded )
+    - Once the load metadata expires (14 days), Snowpipe still won't reload the file automatically. (auto-ingest triggered by Blob Storage event notification --> no new event, no new load 
+    - Files modified and staged again within 14 days - ignored
+    - Files modified and staged again after 14 days - reloaded
+    
+*/
 -------------------------------------------------------------------
 -- Create alert to monitor Snowpipe COPY_HISTORY for errors 
 
@@ -113,16 +127,7 @@ CREATE OR REPLACE ALERT alert_snowpipe_load_failures
 
 ALTER ALERT alert_snowpipe_load_failures RESUME;
 
-/* 
-    Reload options:
 
-    - COPY INTO with FORCE = TRUE
-    - Modify the file path/name so Snowpipe treats it as a new file
-    - ALTER PIPE .. REFRESH ( scans for files missed in the last 7 days, i.e. not already-loaded )
-    - Once the load metadata expires (14 days), Snowpipe still won't reload the file automatically. (auto-ingest triggered by Blob Storage event notification --> no new event, no new load 
-    - Files modified and staged again within 14 days - ignored
-    - Files modified and staged again after 14 days - reloaded
-    */
 
 EXECUTE ALERT alert_snowpipe_load_failures;
 
@@ -159,3 +164,7 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     )
     FILES = ('CustomerD01_01.csv', 'CustomerD02_02.csv');
 
+-- Snowpipe ingestion not recored in Load History
+    SELECT *
+    FROM INFORMATION_SCHEMA.LOAD_HISTORY
+    WHERE TABLE_NAME = 'CUSTOMER_P' 
