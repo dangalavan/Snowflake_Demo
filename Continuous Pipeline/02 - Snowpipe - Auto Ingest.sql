@@ -84,7 +84,7 @@ FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
     SELECT *
     FROM CUSTOMER_P;
 
-
+-------------------------------------------------------------------
 -- Create alert to monitor Snowpipe COPY_HISTORY for errors 
 
 CREATE OR REPLACE NOTIFICATION INTEGRATION Snowpipe_email_integration
@@ -118,8 +118,8 @@ ALTER ALERT alert_snowpipe_load_failures RESUME;
 
     - COPY INTO with FORCE = TRUE
     - Modify the file path/name so Snowpipe treats it as a new file
-    - ALTER PIPE ... REFRESH ( scans for files missed in the last 7 days, i.e. not already-loaded )
-    - Once the load metadata expires (14 days) — Snowpipe still won't reload the file automatically. (auto-ingest triggered by Blob Storage event notification --> no new event, no new load 
+    - ALTER PIPE .. REFRESH ( scans for files missed in the last 7 days, i.e. not already-loaded )
+    - Once the load metadata expires (14 days), Snowpipe still won't reload the file automatically. (auto-ingest triggered by Blob Storage event notification --> no new event, no new load 
     - Files modified and staged again within 14 days - ignored
     - Files modified and staged again after 14 days - reloaded
     */
