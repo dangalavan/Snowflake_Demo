@@ -168,3 +168,12 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     SELECT *
     FROM INFORMATION_SCHEMA.LOAD_HISTORY
     WHERE TABLE_NAME = 'CUSTOMER_P' 
+
+
+----------------------------------------------------------
+-- Validate pipe
+----------------------------------------------------------
+    -- Error message, filename, error record 
+    select * from table(validate_pipe_load(
+      pipe_name=>'DEV.PUBLIC.PIPE_DEMO_AUTO',
+      start_time=>dateadd(hour, -1, current_timestamp())));
