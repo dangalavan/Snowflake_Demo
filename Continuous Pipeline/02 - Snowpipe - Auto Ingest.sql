@@ -55,7 +55,7 @@ CREATE OR REPLACE PIPE PIPE_DEMO_AUTO
 
 SELECT SYSTEM$PIPE_STATUS('PIPE_DEMO_AUTO');
 
---ALTER PIPE PIPE_DEMO_AUTO REFRESH; -- Last 7 days
+ALTER PIPE PIPE_DEMO_AUTO REFRESH; -- Last 7 days
 
 SELECT *
 FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
@@ -78,8 +78,9 @@ FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
     SELECT *
     FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
         TABLE_NAME => 'CUSTOMER_P',
-        START_TIME => DATEADD(HOUR, -24, CURRENT_TIMESTAMP())
-    ));
+        START_TIME => DATEADD(HOUR, -300, CURRENT_TIMESTAMP())
+    )) 
+    ORDER BY LAST_LOAD_TIME DESC;
 
 
 -- TRUNCATE TABLE CUSTOMER_P;
@@ -164,11 +165,6 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     )
     FILES = ('CustomerD01_01.csv', 'CustomerD02_02.csv');
 
--- Snowpipe ingestion not recored in Load History
-    SELECT *
-    FROM INFORMATION_SCHEMA.LOAD_HISTORY
-    WHERE TABLE_NAME = 'CUSTOMER_P' 
-
 
 ----------------------------------------------------------
 -- Validate pipe
@@ -177,3 +173,53 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     select * from table(validate_pipe_load(
       pipe_name=>'DEV.PUBLIC.PIPE_DEMO_AUTO',
       start_time=>dateadd(hour, -1, current_timestamp())));
+
+
+------------------------------------
+--  COPY INTO
+------------------------------------
+    SELECT *
+    FROM CUSTOMER_P;
+
+    COPY INTO CUSTOMER_P (ID 
+                        ,CustomerName
+                        , CustomerAddress
+                        , DOB
+                        , SOURCE_FILENAME
+                        , FILE_ROW_NUMBER
+                        , LOAD_SCAN_TIME)
+    FROM (
+           SELECT T.$1::STRING
+                , T.$2::STRING
+                , T.$3::STRING
+                , T.$4::STRING,
+                   METADATA$FILENAME::STRING,
+                   METADATA$FILE_ROW_NUMBER::NUMBER,
+                   METADATA$START_SCAN_TIME::DATETIME
+            FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT'
+                                    , PATTERN => 'Customer[^/]*'
+                                    ) T
+    )
+    --FILES = ('CustomerD08.csv', 'CustomerD09.csv'), 
+    ON_ERROR = CONTINUE;
+
+    
+ --   SELECT * FROM TABLE(VALIDATE(JOB_ID => '_last')); 
+    SELECT * 
+    FROM TABLE(VALIDATE(CUSTOMER_P, JOB_ID => '_last'));  --  the last load executed during the current session, regardless of the specified target table
+
+    SELECT *
+    FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+        TABLE_NAME => 'CUSTOMER_P',
+        START_TIME => DATEADD(HOUR, -300, CURRENT_TIMESTAMP())
+    )) 
+    ORDER BY LAST_LOAD_TIME DESC;
+
+
+    -- Snowpipe ingestion not recored in Load History
+    SELECT *
+    FROM INFORMATION_SCHEMA.LOAD_HISTORY
+    WHERE TABLE_NAME = 'CUSTOMER_P';
+    
+    TRUNCATE TABLE DEV.PUBLIC.CUSTOMER_P; 
+    
