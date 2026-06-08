@@ -20,6 +20,17 @@ CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
     DATE_FORMAT = 'DD/MM/YYYY'
     ;
 
+
+CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT_HDR
+    TYPE = 'CSV'
+    FIELD_DELIMITER = ','
+    PARSE_HEADER = TRUE
+    NULL_IF = ('NULL', 'null', '')
+    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+    DATE_FORMAT = 'DD/MM/YYYY'
+    ;
+
+
 -- 
 LIST @MY_AZURE_STAGE/AS400/ PATTERN = 'Customer[^/]*';
 
@@ -199,14 +210,34 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
             FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT'
                                     , PATTERN => 'Customer[^/]*'
                                     ) T
-    )
+            )
+    FILES = ('CustomerD08 - DQ issue_.csv'),
     --FILES = ('CustomerD08.csv', 'CustomerD09.csv'), 
     ON_ERROR = CONTINUE;
 
-    
- --   SELECT * FROM TABLE(VALIDATE(JOB_ID => '_last')); 
-    SELECT * 
-    FROM TABLE(VALIDATE(CUSTOMER_P, JOB_ID => '_last'));  --  the last load executed during the current session, regardless of the specified target table
+-- VALIDATION_MODE = 'RETURN_ALL_ERRORS';
+    -- ID,Customer Name,Customer Address, DOB
+
+    -- 
+        COPY INTO CUSTOMER_P
+        FROM @MY_AZURE_STAGE/AS400/ 
+        FILE_FORMAT = 'CSV_TXT_FORMAT'
+        PATTERN = 'Customer[^/]*'
+        VALIDATION_MODE = 'RETURN_ALL_ERRORS';
+
+    -- 
+        COPY INTO CUSTOMER_P
+        FROM @MY_AZURE_STAGE/AS400/ 
+        FILE_FORMAT = 'CSV_TXT_FORMAT'
+        PATTERN = 'Customer[^/]*'
+        -- ABORT_STATEMENT Stop the load operation if any error is found in a data file
+     --   ON_ERROR = CONTINUE
+--        ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE  -- to pick up with VALIDATE
+        ;
+
+        SELECT * 
+        FROM TABLE(VALIDATE(CUSTOMER_P, JOB_ID => '_last'))  --  the last load executed during the 
+    --WHERE "file" LIKE '%CustomerD08%';  
 
     SELECT *
     FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
@@ -222,4 +253,57 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     WHERE TABLE_NAME = 'CUSTOMER_P';
     
     TRUNCATE TABLE DEV.PUBLIC.CUSTOMER_P; 
+
+
+-------------------------------------------
+-- V2
+--------------------------------------------
+
+--    CREATE OR REPLACE TABLE  COPY_ERRORS (
+    CREATE TABLE IF NOT EXISTS COPY_ERRORS (
+        ERROR           STRING
+        ,FILE           STRING
+        ,LINE           NUMBER
+        ,CHARACTER      NUMBER
+        ,BYTE_OFFSET    NUMBER
+        ,CATEGORY       STRING
+        ,CODE           NUMBER
+        ,SQL_STATE      STRING
+        ,COLUMN_NAME    STRING
+        ,ROW_NUMBER     NUMBER
+        ,ROW_START_LINE NUMBER 
+        ,REJECTED_RECORD STRING 
+        ,TIMESTAMP_TS   DATETIME
+        ,BATCH_ID       INT
+);
+
+    -- CSV columns are mapped positionally — $1 goes to the first table column
     
+
+    SET my_timestamp = CURRENT_TIMESTAMP();
+    SET BATCH_ID = 1; 
+
+    COPY INTO CUSTOMER_P
+    FROM @MY_AZURE_STAGE/AS400/
+    FILE_FORMAT = (FORMAT_NAME = 'CSV_TXT_FORMAT' ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE)
+    PATTERN = 'Customer[^/]*'
+    VALIDATION_MODE = 'RETURN_ALL_ERRORS';
+
+
+    INSERT INTO COPY_ERRORS
+    SELECT * 
+            ,$my_timestamp
+            ,$BATCH_ID
+    FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
+
+   -- Step 2: If clean, load with metadata via subquery
+    COPY INTO CUSTOMER_P (ID, CustomerName, CustomerAddress, DOB, SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME)
+    FROM (
+        SELECT $1::INT, $2::STRING, $3::STRING, $4::DATE,
+               METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, METADATA$START_SCAN_TIME
+        FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => 'Customer[^/]*')
+    )
+    ON_ERROR = CONTINUE; 
+
+    select *
+    from COPY_ERRORS;
