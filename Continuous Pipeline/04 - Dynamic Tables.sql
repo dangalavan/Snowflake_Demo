@@ -52,6 +52,9 @@ AS
     
     SELECT *
     FROM STR_PRODUCT_DIM;
-    
+
+
+
+    ALTER DYNAMIC TABLE DEV.GOLD.PRODUCT_DIM SUSPEND;
 -- Dependency graph
 

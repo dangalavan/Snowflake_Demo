@@ -230,13 +230,13 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
         FROM @MY_AZURE_STAGE/AS400/ 
         FILE_FORMAT = 'CSV_TXT_FORMAT'
         PATTERN = 'Customer[^/]*'
-        -- ABORT_STATEMENT Stop the load operation if any error is found in a data file
+        ON_ERROR = ABORT_STATEMENT -- Stop the load operation if any error is found in a data file
      --   ON_ERROR = CONTINUE
 --        ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE  -- to pick up with VALIDATE
         ;
 
-        SELECT * 
-        FROM TABLE(VALIDATE(CUSTOMER_P, JOB_ID => '_last'))  --  the last load executed during the 
+       -- SELECT *   - not for sub queries
+       -- FROM TABLE(VALIDATE(CUSTOMER_P, JOB_ID => '_last'))  --  the last load executed during the 
     --WHERE "file" LIKE '%CustomerD08%';  
 
     SELECT *
@@ -250,10 +250,18 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
     -- Snowpipe ingestion not recored in Load History
     SELECT *
     FROM INFORMATION_SCHEMA.LOAD_HISTORY
-    WHERE TABLE_NAME = 'CUSTOMER_P';
+    ORDER BY LAST_LOAD_TIME DESC;
+    
+    --WHERE TABLE_NAME = 'CUSTOMER_P';
     
     TRUNCATE TABLE DEV.PUBLIC.CUSTOMER_P; 
 
+    SELECT *
+    FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY())
+    WHERE QUERY_TYPE = 'COPY'
+    AND EXECUTION_STATUS LIKE '%ERROR%'
+    ORDER BY START_TIME DESC
+    LIMIT 20;
 
 -------------------------------------------
 -- V2
@@ -303,7 +311,71 @@ SELECT DATEADD(DAY, -15, '2026-06-01'::DATE);
                METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, METADATA$START_SCAN_TIME
         FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => 'Customer[^/]*')
     )
-    ON_ERROR = CONTINUE; 
+    ON_ERROR = ABORT_STATEMENT -- Rollback, no entries in LOAD_HISTORY --CONTINUE; 
 
     select *
     from COPY_ERRORS;
+
+    SELECT *
+    FROM DEV.PUBLIC.CUSTOMER_P;
+
+
+ -------------------------------------------
+-- V3  --> Error Notification Integration needed!
+--------------------------------------------   
+
+    SELECT *
+    FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+        TABLE_NAME => 'CUSTOMER_P',
+        START_TIME => DATEADD(HOUR, -300, CURRENT_TIMESTAMP())
+    )) 
+    ORDER BY LAST_LOAD_TIME DESC;
+
+
+  -- Error message, filename, error record 
+    select * 
+    from table(validate_pipe_load(
+      pipe_name=>'DEV.PUBLIC.PIPE_DEMO_AUTO',
+      start_time=>dateadd(hour, -1, current_timestamp())));
+
+
+-- 1. Two-pipe pattern (recommended)
+
+-- Load into a raw/staging table first, then validate and promote:
+
+/*
+-- Raw landing table (all STRING columns - nothing fails)
+CREATE TABLE CUSTOMER_P_RAW (
+    RAW_COL1 STRING, RAW_COL2 STRING, RAW_COL3 STRING, RAW_COL4 STRING,
+    SOURCE_FILENAME STRING, FILE_ROW_NUMBER NUMBER, LOAD_SCAN_TIME DATETIME
+);
+
+-- Snowpipe loads everything as strings (no type errors)
+CREATE PIPE PIPE_RAW_INGEST AUTO_INGEST = TRUE
+    INTEGRATION = 'INT_SNOWPIPE_AUTO'
+    AS COPY INTO CUSTOMER_P_RAW
+    FROM (
+        SELECT $1, $2, $3, $4,
+               METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, METADATA$START_SCAN_TIME
+        FROM @MY_AZURE_STAGE/AS400/ (FILE_FORMAT => 'CSV_TXT_FORMAT', PATTERN => 'Customer[^/]*')
+    );
+
+-- Stream + Task to validate and promote good rows
+CREATE STREAM CUSTOMER_RAW_STREAM ON TABLE CUSTOMER_P_RAW;
+
+CREATE TASK VALIDATE_AND_LOAD
+    WAREHOUSE = COMPUTE_WH
+    SCHEDULE = '5 MINUTE'
+    WHEN SYSTEM$STREAM_HAS_DATA('CUSTOMER_RAW_STREAM')
+    AS
+    INSERT INTO CUSTOMER_P
+    SELECT TRY_CAST(RAW_COL1 AS INT),
+           RAW_COL2,
+           RAW_COL3,
+           TRY_TO_DATE(RAW_COL4, 'DD/MM/YYYY'),
+           SOURCE_FILENAME, FILE_ROW_NUMBER, LOAD_SCAN_TIME
+    FROM CUSTOMER_RAW_STREAM
+    WHERE TRY_CAST(RAW_COL1 AS INT) IS NOT NULL
+      AND TRY_TO_DATE(RAW_COL4, 'DD/MM/YYYY') IS NOT NULL;
+*/
+
