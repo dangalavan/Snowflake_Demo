@@ -38,3 +38,46 @@ INSERT INTO PRODUCT (PRODUCT_ID, PRODUCT_NAME, PRODUCT_TYPE_ID, EFFECTIVE_DATE) 
 
 
 
+USE SCHEMA DEV.PUBLIC;
+
+CREATE OR REPLACE TABLE CUSTOMER_P
+    (
+    ID                  INT
+    ,CustomerName       STRING 
+    ,CustomerAddress    STRING 
+    ,DOB                DATE 
+    ,SOURCE_FILENAME    STRING 
+    ,FILE_ROW_NUMBER    NUMBER 
+    ,LOAD_SCAN_TIME     DATETIME 
+    );
+
+
+CREATE OR REPLACE TABLE ADDRESS_P
+    (
+    ID                  INT
+    ,Town      STRING 
+    ,City    STRING  
+    ,SOURCE_FILENAME    STRING 
+    ,FILE_ROW_NUMBER    NUMBER 
+    ,LOAD_SCAN_TIME     DATETIME 
+    );
+
+
+CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
+    TYPE = 'CSV'
+    FIELD_DELIMITER = ','
+    SKIP_HEADER = 1
+    NULL_IF = ('NULL', 'null', '')
+    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+    DATE_FORMAT = 'DD/MM/YYYY'
+    ;
+
+CREATE OR REPLACE STAGE STG_PLB
+    FILE_FORMAT = 'CSV_TXT_FORMAT'
+    STORAGE_INTEGRATION = AZURE_BLOB_INT
+    DIRECTORY = (ENABLE = TRUE)
+    URL = 'azure://stgcndev1.blob.core.windows.net/cmstrge/';
+
+SELECT *
+FROM DIRECTORY(@STG_PLB);
+

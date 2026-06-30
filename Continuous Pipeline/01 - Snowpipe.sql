@@ -1,26 +1,8 @@
-USE SCHEMA DEV.PUBLIC
 
-CREATE OR REPLACE TABLE CUSTOMER_P
-    (
-    ID                  INT
-    ,CustomerName       STRING 
-    ,CustomerAddress    STRING 
-    ,DOB                DATE 
-    ,SOURCE_FILENAME    STRING 
-    ,FILE_ROW_NUMBER    NUMBER 
-    ,LOAD_SCAN_TIME     DATETIME 
-    )
-
-CREATE OR REPLACE FILE FORMAT CSV_TXT_FORMAT
-    TYPE = 'CSV'
-    FIELD_DELIMITER = ','
-    SKIP_HEADER = 1
-    NULL_IF = ('NULL', 'null', '')
-    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
-    DATE_FORMAT = 'DD/MM/YYYY'
-    ;
 
 -- 
+CREATE 
+
 LIST @MY_AZURE_STAGE/AS400/ PATTERN = 'Customer[^/]*';
 
 
