@@ -48,10 +48,10 @@
 
 -- don’t use compute resources until the event is triggered
 -- DROP TASK IF EXISTS task_process_staged_AS400_products 
+
     CREATE OR REPLACE TASK task_process_staged_AS400_products
-        TARGET_COMPLETION_INTERVAL = '1 MINUTES'
+        TARGET_COMPLETION_INTERVAL = '1 MINUTES'  -- minumum 10 seconds
         WHEN SYSTEM$STREAM_HAS_DATA('BRONZE.strm_staged_rows')
-        
     AS
         INSERT INTO SILVER.PRODUCT
             (PRODUCT_ID,
